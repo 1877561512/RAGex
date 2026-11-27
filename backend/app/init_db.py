@@ -14,6 +14,35 @@ KNOWLEDGE_TABLES = ["documents", "chunks"]
 SYSTEM_TABLES = ["users", "model_configs", "operation_logs", "system_configs"]
 
 
+def _ensure_sqlite_column(conn, table: str, column: str, ddl: str) -> None:
+    columns = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()}
+    if column not in columns:
+        conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def _ensure_system_schema() -> None:
+    """为旧系统库补充日志用户名快照字段。"""
+    with system_engine.begin() as conn:
+        _ensure_sqlite_column(conn, "operation_logs", "user_name", "VARCHAR(64)")
+
+
+def _ensure_vector_schema() -> None:
+    """为旧 SQLite 表补充向量库管理字段。"""
+    with knowledge_engine.begin() as conn:
+        _ensure_sqlite_column(conn, "documents", "chunk_count", "INTEGER DEFAULT 0 NOT NULL")
+        _ensure_sqlite_column(conn, "documents", "index_status", "VARCHAR(16) DEFAULT 'pending' NOT NULL")
+        _ensure_sqlite_column(conn, "documents", "indexed_at", "DATETIME")
+        _ensure_sqlite_column(conn, "documents", "index_error", "TEXT")
+        _ensure_sqlite_column(conn, "documents", "embedding_model", "VARCHAR(255)")
+        _ensure_sqlite_column(conn, "documents", "embedding_dim", "INTEGER")
+        _ensure_sqlite_column(conn, "chunks", "chunk_index", "INTEGER DEFAULT 0 NOT NULL")
+        _ensure_sqlite_column(conn, "chunks", "chroma_id", "VARCHAR(64)")
+        conn.exec_driver_sql(
+            "UPDATE chunks SET chroma_id = 'chunk-' || id WHERE chroma_id IS NULL OR chroma_id = ''"
+        )
+        conn.exec_driver_sql("CREATE UNIQUE INDEX IF NOT EXISTS idx_chunks_chroma_id ON chunks (chroma_id)")
+
+
 def _migrate_old_db():
     """首次运行时，把旧 rag.db 的数据迁移到两个新库。"""
     old = Path(settings.SQLITE_PATH)
@@ -84,6 +113,18 @@ def init_db():
         # 重新建表以覆盖迁移过来的数据（create_all 不会重复建）
         KnowledgeBase.metadata.create_all(bind=knowledge_engine)
         SystemBase.metadata.create_all(bind=system_engine)
+        _ensure_system_schema()
+        _ensure_vector_schema()
+
+        if settings.VECTOR_BACKEND == "chroma":
+            try:
+                from app.migrate_chroma import migrate_sqlite_vectors_to_chroma
+
+                result = migrate_sqlite_vectors_to_chroma()
+                if result.get("migrated"):
+                    print(f"已迁移 {result['migrated']} 条历史向量到 Chroma")
+            except Exception as exc:
+                print(f"Chroma 向量迁移未完成，可在管理页执行修复或重建索引：{exc}")
 
     with system_engine.begin() as conn:
         conn.exec_driver_sql(

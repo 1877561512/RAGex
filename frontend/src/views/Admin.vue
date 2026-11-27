@@ -7,11 +7,15 @@
       <div class="stat"><b>{{ stats.documents || 0 }}</b><span>文档总数</span></div>
       <div class="stat"><b>{{ stats.ready_documents || 0 }}</b><span>已入库</span></div>
       <div class="stat"><b>{{ stats.chunks || 0 }}</b><span>分块数</span></div>
+      <div class="stat"><b>{{ stats.vectors ?? 0 }}</b><span>向量数</span></div>
       <div class="stat"><b>{{ stats.users || 0 }}</b><span>用户数</span></div>
     </div>
 
     <section>
       <h3>检索参数</h3>
+      <p class="hint">
+        top_k 保存后立即影响问答；chunk_size 和 chunk_overlap 保存后，需要点击“重建全部索引”才会对已有文档生效。
+      </p>
       <div class="config-row" v-for="(cfg, key) in configs" :key="key">
         <span>{{ cfg.description || key }}</span>
         <input v-model.number="configs[key].value" type="number" min="1" />
@@ -19,6 +23,20 @@
       </div>
       <button class="primary" @click="reindex">重建全部索引</button>
       <span v-if="msg" class="message">{{ msg }}</span>
+    </section>
+
+    <section>
+      <h3>向量库维护</h3>
+      <p class="hint">
+        当前后端：{{ vectorStatus.backend || stats.vector_backend || '-' }}
+        <span v-if="vectorStatus.collection">｜集合：{{ vectorStatus.collection }}</span>
+        <span v-if="vectorStatus.vector_count !== undefined">｜向量数：{{ vectorStatus.vector_count }}</span>
+        <span v-if="vectorStatus.missing_count !== undefined">｜缺失：{{ vectorStatus.missing_count }}</span>
+        <span v-if="vectorStatus.orphan_count !== undefined">｜孤儿：{{ vectorStatus.orphan_count }}</span>
+      </p>
+      <button class="link" @click="checkVectors">检查一致性</button>
+      <button class="primary" @click="repairVectors">修复向量库</button>
+      <span v-if="vectorMsg" class="message">{{ vectorMsg }}</span>
     </section>
 
     <section>
@@ -54,11 +72,11 @@
         <button class="link danger" @click="clearLogs">清空全部日志</button>
       </div>
       <table class="doc-table">
-        <thead><tr><th>时间</th><th>用户ID</th><th>动作</th><th>对象</th><th>操作</th></tr></thead>
+        <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>操作</th></tr></thead>
         <tbody>
           <tr v-for="log in logData.items" :key="log.id">
             <td>{{ formatTime(log.created_at) }}</td>
-            <td>{{ log.user_id ?? '-' }}</td>
+            <td>{{ log.user_name || '未知用户' }}</td>
             <td>{{ log.action }}</td>
             <td>{{ log.target }}</td>
             <td><button class="link danger" @click="deleteLog(log)">删除</button></td>
@@ -103,6 +121,8 @@ import api from '../api'
 
 const stats = ref({})
 const configs = ref({})
+const vectorStatus = ref({})
+const vectorMsg = ref('')
 const users = ref([])
 const logData = ref({ items: [], total: 0, page: 1, pages: 1 })
 const logPage = ref(1)
@@ -123,6 +143,7 @@ async function load() {
   myId.value = me.id
   stats.value = await api.get('/admin/stats')
   configs.value = await api.get('/admin/configs')
+  await checkVectors(false)
   users.value = await api.get('/users')
   await loadLogs()
 }
@@ -142,6 +163,25 @@ async function saveConfig(key) {
 async function reindex() {
   const res = await api.post('/admin/reindex')
   msg.value = `已排队 ${res.queued} 篇文档`
+}
+async function checkVectors(showMessage = true) {
+  try {
+    vectorStatus.value = await api.get('/admin/vector-status')
+    if (showMessage) vectorMsg.value = '向量库检查完成'
+  } catch (e) {
+    vectorMsg.value = e.message
+  }
+}
+async function repairVectors() {
+  if (!confirm('确认检查并修复向量库？将补齐缺失向量并清理孤儿向量。')) return
+  try {
+    const res = await api.post('/admin/vector-repair')
+    vectorMsg.value = `已修复 ${res.repaired || 0} 条，清理 ${res.orphan_deleted || 0} 条`
+    await checkVectors(false)
+    stats.value = await api.get('/admin/stats')
+  } catch (e) {
+    vectorMsg.value = e.message
+  }
 }
 async function toggle(u) {
   if (u.id === myId.value) return

@@ -49,7 +49,7 @@ def register(payload: UserCreate, db: Session = Depends(get_sys_db)):
         role="user",
     )
     db.add(user)
-    db.add(OperationLog(user_id=None, action="register", target=username))
+    db.add(OperationLog(user_id=None, user_name=username, action="register", target=username))
     db.commit()
     return Token(access_token=create_access_token(user.username))
 
@@ -74,7 +74,14 @@ def update_me(payload: ProfileUpdate, db: Session = Depends(get_sys_db), current
             raise HTTPException(status_code=400, detail="新密码至少 4 位")
         current_user.password_hash = get_password_hash(payload.new_password)
 
-    db.add(OperationLog(user_id=current_user.id, action="update_profile", target=current_user.username))
+    db.add(
+        OperationLog(
+            user_id=current_user.id,
+            user_name=current_user.username,
+            action="update_profile",
+            target=current_user.username,
+        )
+    )
     db.commit()
     db.refresh(current_user)
     return current_user
@@ -94,7 +101,7 @@ def create_user(payload: UserCreate, db: Session = Depends(get_sys_db), admin: U
         role=payload.role if payload.role in ("user", "admin") else "user",
     )
     db.add(user)
-    db.add(OperationLog(user_id=admin.id, action="create_user", target=username))
+    db.add(OperationLog(user_id=admin.id, user_name=admin.username, action="create_user", target=username))
     db.commit()
     db.refresh(user)
     return user
@@ -115,7 +122,7 @@ def toggle_user(user_id: int, db: Session = Depends(get_sys_db), admin: User = D
         if active_admins <= 1:
             raise HTTPException(status_code=400, detail="不能禁用最后一个启用的管理员")
     user.disabled = not user.disabled
-    db.add(OperationLog(user_id=admin.id, action="toggle_user", target=user.username))
+    db.add(OperationLog(user_id=admin.id, user_name=admin.username, action="toggle_user", target=user.username))
     db.commit()
     return {"disabled": user.disabled}
 
@@ -126,7 +133,7 @@ def reset_password(user_id: int, password: str, db: Session = Depends(get_sys_db
     if not user:
         raise HTTPException(status_code=404, detail="用户不存在")
     user.password_hash = get_password_hash(password)
-    db.add(OperationLog(user_id=admin.id, action="reset_password", target=user.username))
+    db.add(OperationLog(user_id=admin.id, user_name=admin.username, action="reset_password", target=user.username))
     db.commit()
     return {"ok": True}
 
@@ -143,7 +150,7 @@ def update_user(user_id: int, payload: UserUpdate, db: Session = Depends(get_sys
         user.password_hash = get_password_hash(payload.password)
     if payload.role in ("user", "admin"):
         user.role = payload.role
-    db.add(OperationLog(user_id=admin.id, action="update_user", target=name))
+    db.add(OperationLog(user_id=admin.id, user_name=admin.username, action="update_user", target=name))
     db.commit()
     db.refresh(user)
     return user
@@ -164,8 +171,12 @@ def delete_user(user_id: int, db: Session = Depends(get_sys_db), admin: User = D
         if active_admins <= 1:
             raise HTTPException(status_code=400, detail="不能删除最后一个启用的管理员")
     name = user.username
-    # 清理关联数据，避免留下孤儿记录
+    # 清理关联数据，避免留下孤儿记录；历史日志先保留用户名快照
     db.query(ModelConfig).filter(ModelConfig.owner_id == user_id).delete()
+    db.query(OperationLog).filter(
+        OperationLog.user_id == user_id,
+        OperationLog.user_name.is_(None),
+    ).update({OperationLog.user_name: name})
     db.query(OperationLog).filter(OperationLog.user_id == user_id).update({OperationLog.user_id: None})
     # documents 在知识库，跨库更新上传者为 NULL
     kb = KnowledgeSessionLocal()
@@ -175,6 +186,6 @@ def delete_user(user_id: int, db: Session = Depends(get_sys_db), admin: User = D
     finally:
         kb.close()
     db.delete(user)
-    db.add(OperationLog(user_id=admin.id, action="delete_user", target=name))
+    db.add(OperationLog(user_id=admin.id, user_name=admin.username, action="delete_user", target=name))
     db.commit()
     return {"ok": True}

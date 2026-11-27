@@ -1,3 +1,5 @@
+# Python 依赖清单。注意：bge 模型权重不是 pip 包，不写入 requirements.txt。
+# 模型用 backend/prefetch_model.py 或根目录“准备离线包.bat”预下载到 models/。
 fastapi==0.115.6
 uvicorn==0.34.0
 sqlalchemy==2.0.36
@@ -14,3 +16,4 @@ xlrd==2.0.1
 jieba==0.42.1
 numpy==1.26.4
 httpx==0.28.1
+chromadb==1.5.9

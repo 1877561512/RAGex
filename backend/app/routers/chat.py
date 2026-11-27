@@ -4,18 +4,14 @@ from sqlalchemy.orm import Session
 from app.auth import get_current_user
 from app.config import get_settings
 from app.database import get_sys_db
-from app.models import ModelConfig, OperationLog, SystemConfig, User
+from app.models import ModelConfig, OperationLog, User
 from app.schemas import ChatRequest, ChatResponse, SourceItem
 from app.services.llm import generate_answer
 from app.services.retriever import retrieve
+from app.services.runtime_config import get_config_int
 
 settings = get_settings()
 router = APIRouter(prefix="/api", tags=["检索问答"])
-
-
-def _config_int(db: Session, key: str, default: int) -> int:
-    config = db.query(SystemConfig).filter(SystemConfig.key == key).first()
-    return int((config.value or {}).get("value", default)) if config else default
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -24,10 +20,10 @@ def chat(payload: ChatRequest, db: Session = Depends(get_sys_db), user: User = D
     if not question:
         raise HTTPException(status_code=400, detail="问题不能为空")
 
-    top_k = _config_int(db, "top_k", settings.TOP_K)
+    top_k = get_config_int(db, "top_k", settings.TOP_K)
     sources = retrieve(question, top_k)
 
-    db.add(OperationLog(user_id=user.id, action="chat", target=question[:200]))
+    db.add(OperationLog(user_id=user.id, user_name=user.username, action="chat", target=question[:200]))
     if not sources:
         db.commit()
         return ChatResponse(answer="知识库中未找到相关内容。", sources=[])

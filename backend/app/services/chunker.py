@@ -3,12 +3,19 @@ from app.config import get_settings
 settings = get_settings()
 
 
-def split_sections(sections: list[dict]) -> list[dict]:
+def split_sections(
+    sections: list[dict],
+    chunk_size: int | None = None,
+    chunk_overlap: int | None = None,
+) -> list[dict]:
     """把解析出的章节切成目标长度的分块，保留来源位置。"""
+    size = max(50, int(chunk_size or settings.CHUNK_SIZE))
+    overlap = max(0, min(int(chunk_overlap or 0), size - 1))
+
     chunks = []
     for section in sections:
         location = section.get("meta", {}).get("location", "正文")
-        parts = _split_text(section["content"], settings.CHUNK_SIZE, settings.CHUNK_OVERLAP)
+        parts = _split_text(section["content"], size, overlap)
         for index, part in enumerate(parts):
             loc = location if len(parts) == 1 else f"{location}（第{index + 1}段）"
             chunks.append({"content": part, "meta": {"location": loc}})

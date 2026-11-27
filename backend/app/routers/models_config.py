@@ -41,7 +41,7 @@ def create_config(payload: ModelConfigIn, db: Session = Depends(get_sys_db), use
     if not item.name or not item.api_base or not item.model_name:
         raise HTTPException(status_code=400, detail="名称、API 地址和模型名不能为空")
     db.add(item)
-    db.add(OperationLog(user_id=user.id, action="create_model", target=item.name))
+    db.add(OperationLog(user_id=user.id, user_name=user.username, action="create_model", target=item.name))
     db.commit()
     db.refresh(item)
     return item
@@ -54,7 +54,7 @@ def update_config(config_id: int, payload: ModelConfigIn, db: Session = Depends(
     item.api_base = payload.api_base.strip().rstrip("/")
     item.api_key = payload.api_key.strip()
     item.model_name = payload.model_name.strip()
-    db.add(OperationLog(user_id=user.id, action="update_model", target=item.name))
+    db.add(OperationLog(user_id=user.id, user_name=user.username, action="update_model", target=item.name))
     db.commit()
     db.refresh(item)
     return item
@@ -70,7 +70,7 @@ def delete_config(config_id: int, db: Session = Depends(get_sys_db), user: User 
         next_item = db.query(ModelConfig).filter(ModelConfig.owner_id == user.id).first()
         if next_item:
             next_item.is_active = True
-    db.add(OperationLog(user_id=user.id, action="delete_model", target=item.name))
+    db.add(OperationLog(user_id=user.id, user_name=user.username, action="delete_model", target=item.name))
     db.commit()
     return {"ok": True}
 
@@ -80,7 +80,7 @@ def activate_config(config_id: int, db: Session = Depends(get_sys_db), user: Use
     item = _owned(db, config_id, user)
     db.query(ModelConfig).filter(ModelConfig.owner_id == user.id).update({ModelConfig.is_active: False})
     item.is_active = True
-    db.add(OperationLog(user_id=user.id, action="activate_model", target=item.name))
+    db.add(OperationLog(user_id=user.id, user_name=user.username, action="activate_model", target=item.name))
     db.commit()
     return {"ok": True}
 

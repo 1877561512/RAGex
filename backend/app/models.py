@@ -45,6 +45,12 @@ class Document(KnowledgeBase):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     source_type = Column(String(16), default="doc", nullable=False)
     group_id = Column(Integer, nullable=True)
+    chunk_count = Column(Integer, default=0, nullable=False)
+    index_status = Column(String(16), default="pending", nullable=False)
+    indexed_at = Column(DateTime)
+    index_error = Column(Text)
+    embedding_model = Column(String(255))
+    embedding_dim = Column(Integer)
 
 
 class Chunk(KnowledgeBase):
@@ -52,10 +58,12 @@ class Chunk(KnowledgeBase):
 
     id = Column(Integer, primary_key=True, index=True)
     document_id = Column(Integer, ForeignKey("documents.id", ondelete="CASCADE"), index=True, nullable=False)
+    chunk_index = Column(Integer, default=0, nullable=False)
+    chroma_id = Column(String(64), index=True)
     content = Column(Text, nullable=False)
     keywords = Column(Text)
     meta = Column(JSON)
-    embedding = Column(EmbeddingType)
+    embedding = Column(EmbeddingType)  # 兼容旧库与回滚，新检索不再依赖它
 
 
 # ============ 系统库 ============
@@ -88,6 +96,7 @@ class OperationLog(SystemBase):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, index=True)
+    user_name = Column(String(64), index=True)
     action = Column(String(64), nullable=False)
     target = Column(String(255))
     detail = Column(JSON)

@@ -45,7 +45,7 @@
         <tr v-for="doc in docs" :key="doc.id">
           <td>{{ doc.filename }}</td>
           <td>{{ doc.format }}</td>
-          <td>{{ doc.uploader_id }}</td>
+          <td>{{ doc.uploader_name || '未知用户' }}</td>
           <td>{{ formatTime(doc.created_at) }}</td>
           <td>
             <span :class="['badge', doc.status]">{{ statusText(doc.status) }}</span>

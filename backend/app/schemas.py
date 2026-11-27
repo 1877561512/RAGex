@@ -46,8 +46,11 @@ class DocumentOut(BaseModel):
     id: int
     filename: str
     format: Optional[str]
-    uploader_id: Optional[int]
+    uploader_name: Optional[str] = None
     status: str
+    chunk_count: int = 0
+    index_status: str = "pending"
+    indexed_at: Optional[datetime] = None
     error_message: Optional[str]
     created_at: datetime
 
@@ -106,7 +109,7 @@ class ModelFetchIn(BaseModel):
 
 class LogOut(BaseModel):
     id: int
-    user_id: Optional[int]
+    user_name: Optional[str] = None
     action: str
     target: Optional[str]
     created_at: datetime
